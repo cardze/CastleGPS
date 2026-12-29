@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:latlong2/latlong.dart';
 
+import '../l10n.dart';
 import 'geo.dart';
 
 /// Tunable numbers for walls. Kept in one place so playtests can adjust them.
@@ -87,11 +88,13 @@ class WallSegment {
 
 /// What the land inside a region's walls is used for.
 enum RegionType {
-  farming('Farming'),
-  military('Military');
+  farming,
+  military;
 
-  const RegionType(this.label);
-  final String label;
+  String get label => switch (this) {
+        farming => tr('Farm', '農田'),
+        military => tr('Barracks', '軍營'),
+      };
 }
 
 /// One region: a castle, the wall walked around it, and what its land makes.

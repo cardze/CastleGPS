@@ -13,6 +13,7 @@ class BonusPoint {
 class BonusRules {
   const BonusRules({
     this.radius = 30,
+    this.minSpacing = 90,
     this.foodGain = 15,
     this.boostMultiplier = 1.5,
     this.boostDuration = const Duration(hours: 1),
@@ -21,6 +22,9 @@ class BonusRules {
 
   /// How close (meters) you must walk to collect a bonus point.
   final double radius;
+
+  /// Closer places than this (meters) count as one, so circles don't overlap.
+  final double minSpacing;
 
   /// Food you get on the spot.
   final double foodGain;

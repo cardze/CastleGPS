@@ -10,8 +10,17 @@ import 'game/castle.dart';
 import 'game/combat.dart';
 import 'game/game_state.dart';
 import 'game/geo.dart';
+import 'game/quests.dart';
+import 'l10n.dart';
+import 'map/storybook_painter.dart';
+import 'map/storybook_tiles.dart';
 import 'services/location_service.dart';
 import 'services/poi_service.dart';
+import 'ui/battle.dart';
+import 'ui/hud.dart';
+import 'ui/region_panel.dart';
+import 'ui/theme.dart';
+import 'ui/tokens.dart';
 
 void main() {
   runApp(const CastleGpsApp());
@@ -24,7 +33,7 @@ class CastleGpsApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'CastleGPS',
-      theme: ThemeData(colorSchemeSeed: Colors.brown, useMaterial3: true),
+      theme: gameTheme(),
       home: const MapScreen(),
     );
   }
@@ -52,6 +61,9 @@ class _MapScreenState extends State<MapScreen> {
   final game = GameState(storage: PrefsStorage());
   final location = LocationService();
   final poi = PoiService();
+  late final tiles = StorybookTiles(onStreets: () {
+    if (mounted) game.onStreetsLoaded();
+  });
   final mapController = MapController();
   StreamSubscription<LatLng>? _positionSub;
   Timer? _tickTimer;
@@ -68,6 +80,7 @@ class _MapScreenState extends State<MapScreen> {
   @override
   void initState() {
     super.initState();
+    game.snapToStreet = tiles.snapToStreet;
     game.addListener(_onGameChanged);
     game.load();
     _startLocation();
@@ -116,124 +129,97 @@ class _MapScreenState extends State<MapScreen> {
     setState(() {});
   }
 
-  void _showEvent(GameEvent event) {
+  void _toast(String sprite, String text) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        duration: const Duration(seconds: 3),
+        content: Row(children: [
+          Sprite(sprite, size: 32),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text)),
+        ]),
+      ));
+  }
+
+  Future<void> _showEvent(GameEvent event) async {
     if (!mounted) return;
-    final String title;
-    final String body;
     switch (event) {
       case RegionBuiltEvent(:final castle):
-        _chooseRegionType(castle);
-        return;
+        final type = await showRegionTypeChoice(context, game, castle);
+        if (type != null) game.setRegionType(castle, type);
       case BonusEvent(:final point, :final food):
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('${point.name}: +${food.toStringAsFixed(0)} food and '
-              '${game.bonusRules.boostMultiplier}x production for '
-              '${game.bonusRules.boostDuration.inMinutes} minutes!'),
-        ));
-        return;
+        final minutes = game.bonusRules.boostDuration.inMinutes;
+        _toast(
+            'tavern',
+            tr('${point.name}: +${food.round()} food, ${game.bonusRules.boostMultiplier}x production for $minutes min!',
+                '${point.name}:糧食 +${food.round()},產量 ${game.bonusRules.boostMultiplier} 倍,持續 $minutes 分鐘!'));
+      case ChestEvent(:final food, :final parts):
+        final loot = [
+          if (food > 0) tr('+$food food', '糧食 +$food'),
+          if (parts > 0) tr('+$parts parts', '素材 +$parts'),
+        ].join(' · ');
+        _toast('chest', tr('Treasure! $loot', '打開寶箱!$loot'));
       case SiegeEvent(:final kind, :final outcome):
+        final attack = outcome.attack.round(), defense = outcome.defense.round(), lost = outcome.garrisonLost;
         if (outcome.held) {
-          title = 'The wall held!';
-          body = 'A ${kind.name} (attack ${outcome.attack.toStringAsFixed(0)}) hit your weakest wall, '
-              'but wall and garrison defended with ${outcome.defense.toStringAsFixed(0)}. '
-              'Garrison lost: ${outcome.garrisonLost}.';
+          await showGameDialog(
+            context,
+            sprite: 'garrison',
+            title: tr('The wall held!', '守住了!'),
+            body: tr('Your defense of $defense stopped the ${kind.label} (attack $attack).',
+                    '防禦 $defense 擋下了${kind.label}(攻擊 $attack)。') +
+                (lost > 0 ? tr(' Garrison lost: $lost.', '損失守軍 $lost 名。') : ''),
+          );
         } else {
-          title = 'The wall was breached!';
-          body = 'A ${kind.name} (attack ${outcome.attack.toStringAsFixed(0)}) broke through a defense of '
-              '${outcome.defense.toStringAsFixed(0)}. That wall segment is down, '
-              '${outcome.garrisonLost} garrison soldiers fell and '
-              '${outcome.foodLost.toStringAsFixed(0)} food was stolen. Walk it to rebuild it.';
+          await showGameDialog(
+            context,
+            sprite: monsterSprite(kind),
+            title: tr('The wall was breached!', '城牆被攻破了!'),
+            body: tr(
+                'The ${kind.label} (attack $attack) broke a defense of $defense. Walk that stretch to rebuild it.',
+                '${kind.label}(攻擊 $attack)突破了防禦 $defense。走過那段牆就能重建。'),
+            loot: [
+              if (lost > 0) ('garrison', '-$lost'),
+              if (outcome.foodLost >= 1) ('food', '-${outcome.foodLost.round()}'),
+            ],
+          );
         }
-      case HuntEvent(:final kind, :final outcome):
-        if (outcome.won) {
-          title = '${kind.name} defeated!';
-          body = 'Your squad (${outcome.squadRoll.toStringAsFixed(0)}) beat the ${kind.name} '
-              '(${outcome.monsterRoll.toStringAsFixed(0)}). You got ${outcome.partsGained} monster '
-              'parts. Escorts lost: ${outcome.escortsLost}.';
-        } else {
-          title = 'Retreat!';
-          body = 'The ${kind.name} (${outcome.monsterRoll.toStringAsFixed(0)}) was too strong for your squad '
-              '(${outcome.squadRoll.toStringAsFixed(0)}). Escorts lost: ${outcome.escortsLost}. '
-              'Bring more soldiers next time.';
-        }
+      case HuntEvent():
+        break; // the battle screen shows it
     }
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(body),
-        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
-      ),
-    );
   }
 
-  Future<void> _chooseRegionType(Castle castle) async {
-    final r = game.economyRules;
-    // Effective hectares at today's wall strength.
-    final ha = castle.hectares * r.efficiency(castle.wallEfficiency(game.now, game.rules));
-    final type = await showDialog<RegionType>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: const Text('Wall complete! What is this region for?'),
-        content: Text('Your new region is ${castle.hectares.toStringAsFixed(2)} ha. Walk its walls to make '
-            'it produce more. You can change the type later from the region button.'),
-        actionsAlignment: MainAxisAlignment.center,
-        actions: [
-          FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: _regionColor(RegionType.farming)),
-            onPressed: () => Navigator.pop(context, RegionType.farming),
-            icon: Icon(_regionIcon(RegionType.farming)),
-            label: Text('Farming\n+${(ha * r.foodPerHectareHour).toStringAsFixed(1)} food/h'),
-          ),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: _regionColor(RegionType.military)),
-            onPressed: () => Navigator.pop(context, RegionType.military),
-            icon: Icon(_regionIcon(RegionType.military)),
-            label: Text('Military\n+${(ha * r.soldiersPerHectareHour).toStringAsFixed(1)} soldiers/h'),
-          ),
-        ],
-      ),
-    );
-    if (type != null) game.setRegionType(castle, type);
-  }
-
-  Future<void> _onMonsterTap(WildMonster m) async {
+  void _onMonsterTap(WildMonster m) {
     final d = game.distanceTo(m.position);
     if (d == null) return;
-    if (d > game.combatRules.fightRange) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('${m.kind.name} (power ${m.kind.power.toStringAsFixed(0)}) is '
-            '${d.toStringAsFixed(0)} m away. Walk within '
-            '${game.combatRules.fightRange.toStringAsFixed(0)} m to fight.'),
-      ));
+    final range = game.combatRules.fightRange;
+    if (d <= range) {
+      showBattle(context, game, m);
       return;
     }
-    final squad = game.combatRules.heroPower + game.economy.escort * game.combatRules.escortPower;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Fight the ${m.kind.name}?'),
-        content: Text('Monster power: ${m.kind.power.toStringAsFixed(0)}\n'
-            'Your squad: ${squad.toStringAsFixed(0)} (you + ${game.economy.escort} escorts)'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Leave')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Fight')),
-        ],
-      ),
-    );
-    if (ok == true) game.hunt(m);
+    final name = m.kind.label;
+    _toast(
+        monsterSprite(m.kind),
+        tr('$name is ${d.round()} m away. Walk within ${range.round()} m to fight.',
+            '$name在 ${d.round()} 公尺外,走到 ${range.round()} 公尺內就能開戰。'));
   }
 
   void _onBonusTap(BonusPoint b) {
     final d = game.distanceTo(b.position);
-    final ready = game.bonusReady(b);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(ready
-          ? '${b.name}: walk inside the circle${d == null ? '' : ' (${d.toStringAsFixed(0)} m away)'} '
-              'for +${game.bonusRules.foodGain.toStringAsFixed(0)} food and a production boost.'
-          : '${b.name}: already visited. Come back later.'),
-    ));
+    final food = game.bonusRules.foodGain.round();
+    _toast(
+        'tavern',
+        game.bonusReady(b)
+            ? tr('${b.name}${d == null ? '' : ' (${d.round()} m)'}: walk in for +$food food and faster production.',
+                '${b.name}${d == null ? '' : '(${d.round()} 公尺)'}:走進去可得糧食 +$food,產量也會提升。')
+            : tr('${b.name}: already visited. Come back later.', '${b.name}:剛來過了,晚點再來。'));
+  }
+
+  void _claim(Quest q) {
+    if (!game.claimQuest(q)) return;
+    showGameDialog(context,
+        sprite: 'trophy', title: tr('Quest complete!', '任務完成!'), body: q.title, loot: rewardLoot(q.reward));
   }
 
   @override
@@ -244,10 +230,27 @@ class _MapScreenState extends State<MapScreen> {
     super.dispose();
   }
 
+  Marker _marker(LatLng at, double w, double h, Widget child, {VoidCallback? onTap, bool standing = true}) => Marker(
+        point: at,
+        width: w,
+        height: h,
+        // Characters stand on their spot instead of being centered on it.
+        alignment: standing ? Alignment.topCenter : Alignment.center,
+        child: onTap == null
+            ? IgnorePointer(child: child)
+            : GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: child),
+      );
+
   @override
   Widget build(BuildContext context) {
     final now = game.now;
-    final nearest = game.nearestCastle;
+    final p = game.position;
+    final siege = game.siege;
+    final quest = game.currentQuest;
+    final range = game.combatRules.fightRange;
+    final odds = {
+      for (final k in MonsterKind.all) k: huntOdds(k, game.economy.escort, game.combatRules),
+    };
 
     return Scaffold(
       body: Stack(
@@ -255,8 +258,13 @@ class _MapScreenState extends State<MapScreen> {
           FlutterMap(
             mapController: mapController,
             options: MapOptions(
-              initialCenter: const LatLng(35.6812, 139.7671),
-              initialZoom: 17,
+              initialCenter: const LatLng(24.1446, 120.6845),
+              initialZoom: 17.5,
+              minZoom: 15,
+              maxZoom: 19,
+              backgroundColor: MapColors.grass,
+              // Houses and characters stand upright, so north stays up.
+              interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
               onMapReady: () => _mapReady = true,
               onPositionChanged: (_, hasGesture) {
                 if (hasGesture) _followPlayer = false;
@@ -266,244 +274,270 @@ class _MapScreenState extends State<MapScreen> {
               },
             ),
             children: [
-              TileLayer(
-                // OSM's public tiles are fine for a personal prototype. A real
-                // release should serve its own tiles (see concept doc).
-                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                userAgentPackageName: 'com.castlegps.castlegps',
-              ),
+              TileLayer(tileProvider: tiles, maxNativeZoom: 18, panBuffer: 0),
               PolygonLayer(
                 polygons: [
                   for (final c in game.castles)
                     if (c.hasWall)
                       Polygon(
                         points: c.ring,
-                        color: (c.isRuin(now, game.rules) ? Colors.grey : _regionColor(c.type))
-                            .withValues(alpha: 0.18),
+                        color: (c.isRuin(now, game.rules) ? Colors.grey : regionColor(c.type)).withValues(alpha: 0.2),
                       ),
                 ],
               ),
               CircleLayer(
                 circles: [
-                  for (final b in game.bonusPoints)
+                  if (p != null)
                     CircleMarker(
-                      point: b.position,
-                      radius: game.bonusRules.radius,
+                      point: p,
+                      radius: range,
                       useRadiusInMeter: true,
-                      color: (game.bonusReady(b) ? Colors.orange : Colors.grey).withValues(alpha: 0.25),
-                      borderColor: game.bonusReady(b) ? Colors.orange : Colors.grey,
-                      borderStrokeWidth: 2,
+                      color: Colors.white.withValues(alpha: 0.22),
+                      borderColor: Colors.white,
+                      borderStrokeWidth: 2.5,
                     ),
                   if (game.drawingWall && game.walkedPath.isNotEmpty)
                     CircleMarker(
                       point: game.walkedPath.first,
                       radius: game.rules.closeLoopRadius,
                       useRadiusInMeter: true,
-                      color: Colors.blue.withValues(alpha: 0.15),
-                      borderColor: Colors.blue,
-                      borderStrokeWidth: 2,
+                      color: GameColors.gold.withValues(alpha: 0.3),
+                      borderColor: GameColors.goldEdge,
+                      borderStrokeWidth: 3,
                     ),
                 ],
               ),
               PolylineLayer(
                 polylines: [
-                  for (final c in game.castles)
+                  for (final c in game.castles) ...[
+                    for (final s in c.wall)
+                      Polyline(points: [s.start, s.end], strokeWidth: 13, color: GameColors.wood),
                     for (final s in c.wall)
                       Polyline(
                         points: [s.start, s.end],
-                        strokeWidth: 7,
-                        color: _strengthColor(s.strengthAt(now, game.rules) / game.rules.maxStrength),
+                        strokeWidth: 8,
+                        color: _wallColor(s.strengthAt(now, game.rules) / game.rules.maxStrength),
                       ),
-                  if (game.siege != null)
+                  ],
+                  if (siege != null)
                     Polyline(
-                      points: [game.siege!.positionAt(now, game.combatRules), game.siege!.target],
-                      strokeWidth: 3,
-                      color: Colors.red,
-                      pattern: StrokePattern.dashed(segments: const [8, 6]),
+                      points: [siege.positionAt(now, game.combatRules), siege.target],
+                      strokeWidth: 5,
+                      color: GameColors.red,
+                      pattern: StrokePattern.dashed(segments: const [12, 8]),
                     ),
                   if (game.walkedPath.length > 1)
                     Polyline(
                       points: List.of(game.walkedPath),
-                      strokeWidth: 4,
-                      color: Colors.blueAccent,
-                      pattern: StrokePattern.dashed(segments: const [10, 6]),
+                      strokeWidth: 8,
+                      color: GameColors.gold,
+                      borderColor: GameColors.wood,
+                      borderStrokeWidth: 2,
                     ),
                 ],
               ),
               MarkerLayer(
                 markers: [
-                  for (final b in game.bonusPoints)
-                    Marker(
-                      point: b.position,
-                      width: 110,
-                      height: 44,
-                      child: GestureDetector(
-                        onTap: () => _onBonusTap(b),
-                        child: _labeledIcon(
-                          Icons.restaurant,
-                          b.name,
-                          game.bonusReady(b) ? Colors.deepOrange : Colors.grey,
-                        ),
-                      ),
-                    ),
                   for (final c in game.castles)
-                    Marker(
-                      point: c.position,
-                      width: 44,
-                      height: 44,
-                      child: Icon(
-                        c.isRuin(now, game.rules) ? Icons.broken_image : Icons.castle,
-                        size: 40,
-                        color: c.isRuin(now, game.rules)
-                            ? Colors.grey
-                            : c.hasWall
-                                ? _regionColor(c.type)
-                                : Colors.brown.shade700,
+                    for (var i = 0; i < c.wall.length; i += 2)
+                      _marker(
+                          c.wall[i].start,
+                          18,
+                          18,
+                          _tower(c.wall[i].strengthAt(now, game.rules) / game.rules.maxStrength),
+                          standing: false),
+                  for (final b in game.bonusPoints)
+                    _marker(
+                      b.position,
+                      110,
+                      62,
+                      TavernToken(
+                        place: b,
+                        ready: game.bonusReady(b),
+                        named: p != null && metersBetween(p, b.position) < 130,
                       ),
+                      onTap: () => _onBonusTap(b),
                     ),
+                  for (final c in game.chests)
+                    _marker(c.position, 36, 38, const Standee('chest', size: 36)),
+                  for (final c in game.castles)
+                    _marker(c.position, 96, 96, CastleToken(castle: c, ruin: c.isRuin(now, game.rules)),
+                        onTap: c.hasWall ? () => _openRegionPanel(c) : null),
                   for (final m in game.monsters)
-                    Marker(
-                      point: m.position,
-                      width: 90,
-                      height: 52,
-                      child: GestureDetector(
-                        onTap: () => _onMonsterTap(m),
-                        child: _labeledIcon(Icons.pest_control,
-                            '${m.kind.name} ${m.kind.power.toStringAsFixed(0)}', Colors.deepPurple),
+                    _marker(
+                      m.position,
+                      90,
+                      112,
+                      Hop(
+                        key: ValueKey(m.id),
+                        active: p != null && metersBetween(p, m.position) <= range,
+                        child: MonsterToken(kind: m.kind, odds: odds[m.kind]),
                       ),
+                      onTap: () => _onMonsterTap(m),
                     ),
-                  if (game.siege != null)
-                    Marker(
-                      point: game.siege!.positionAt(now, game.combatRules),
-                      width: 90,
-                      height: 52,
-                      child: _labeledIcon(Icons.pest_control,
-                          '${game.siege!.kind.name} ${game.siege!.kind.power.toStringAsFixed(0)}', Colors.red),
-                    ),
-                  if (game.position != null)
-                    Marker(
-                      point: game.position!,
-                      width: 22,
-                      height: 22,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: Colors.blue,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 3),
-                        ),
-                      ),
-                    ),
+                  if (siege != null)
+                    _marker(siege.positionAt(now, game.combatRules), 90, 112,
+                        MonsterToken(kind: siege.kind, attacking: true)),
+                  if (p != null) _marker(p, 60, 64, const Standee('hero', size: 60)),
                 ],
               ),
-              RichAttributionWidget(
-                attributions: [TextSourceAttribution('OpenStreetMap contributors')],
+              const RichAttributionWidget(
+                alignment: AttributionAlignment.bottomLeft,
+                showFlutterMapAttribution: false,
+                attributions: [
+                  TextSourceAttribution('OpenStreetMap contributors'),
+                  TextSourceAttribution('OpenMapTiles'),
+                  TextSourceAttribution('OpenFreeMap', prependCopyright: false),
+                ],
               ),
             ],
           ),
-          SafeArea(child: _statusCard(now)),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.small(
-        tooltip: 'Center on me',
-        onPressed: () {
-          _followPlayer = true;
-          final p = game.position;
-          if (_mapReady && p != null) mapController.move(p, mapController.camera.zoom);
-        },
-        child: const Icon(Icons.my_location),
-      ),
-      bottomNavigationBar: SafeArea(child: _actions(nearest)),
-    );
-  }
-
-  Widget _statusCard(DateTime now) {
-    final live = game.liveCastles.length;
-    final e = game.economy;
-    final lines = <String>[
-      if (game.castles.isEmpty) 'No regions yet. Tap "New region here" and walk a wall around it.',
-      if (live > 0)
-        '$live region${live == 1 ? '' : 's'} · Food ${e.food.toStringAsFixed(0)} · '
-            'Garrison ${e.garrison} · Escort ${e.escort} · Parts ${e.parts}',
-      if (game.boosted)
-        'Restaurant boost: ${game.bonusRules.boostMultiplier}x production for '
-            '${game.boostUntil!.difference(now).inMinutes + 1} more min',
-      if (game.siege != null)
-        'Siege! A ${game.siege!.kind.name} (attack ${game.siege!.kind.power.toStringAsFixed(0)}) is '
-            '${(game.siege!.distance * (1 - game.siege!.progress(now, game.combatRules))).toStringAsFixed(0)} m '
-            'from your weakest wall.',
-      if (game.drawingWall) _wallProgress(),
-      if (game.message != null) game.message!,
-    ];
-    return Card(
-      margin: const EdgeInsets.all(12),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [for (final l in lines) Text(l)],
-        ),
-      ),
-    );
-  }
-
-  String _wallProgress() {
-    final path = game.walkedPath;
-    if (path.isEmpty) {
-      return 'Walk ${GameState.wallStartDistance.toStringAsFixed(0)} m away from your castle, '
-          'then walk a loop around it to raise its wall.';
-    }
-    final walked = pathLength(path);
-    final min = game.rules.minLoopLength;
-    if (walked < min) {
-      return 'Walk a loop around your castle: ${walked.toStringAsFixed(0)} m of at least ${min.toStringAsFixed(0)} m';
-    }
-    final back = path.isEmpty ? 0.0 : metersBetween(path.last, path.first);
-    return 'Wall walked: ${walked.toStringAsFixed(0)} m. Return to the blue circle '
-        '(${back.toStringAsFixed(0)} m away) to close it.';
-  }
-
-  Widget _actions(Castle? nearest) {
-    return Padding(
-      padding: const EdgeInsets.all(8),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 4,
-        alignment: WrapAlignment.center,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          if (!game.drawingWall)
-            FilledButton.icon(
-              onPressed: game.placeCastle,
-              icon: const Icon(Icons.castle),
-              label: const Text('New region here'),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Column(children: [
+                ResourceBar(game),
+                const SizedBox(height: 10),
+                if (game.drawingWall)
+                  _wallCard()
+                else if (quest != null)
+                  QuestCard(game: game, quest: quest, onClaim: () => _claim(quest)),
+                if (siege != null)
+                  Notice(
+                    sprite: monsterSprite(siege.kind),
+                    color: GameColors.redEdge,
+                    text: _siegeText(siege, now),
+                  ),
+                if (game.boosted)
+                  Notice(
+                    sprite: 'boost',
+                    text: tr(
+                        '${game.bonusRules.boostMultiplier}x production, ${game.boostUntil!.difference(now).inMinutes + 1} min left',
+                        '產量 ${game.bonusRules.boostMultiplier} 倍,剩 ${game.boostUntil!.difference(now).inMinutes + 1} 分鐘'),
+                  ),
+                if (game.message != null) Notice(sprite: 'quest', text: game.message!),
+                const Spacer(),
+                _controls(),
+              ]),
             ),
-          if (game.drawingWall)
-            OutlinedButton(onPressed: game.cancelWall, child: const Text('Cancel wall')),
-          if (nearest != null && nearest.hasWall && !game.drawingWall)
-            FilledButton.tonalIcon(
-              onPressed: () => _openRegionPanel(nearest),
-              icon: Icon(_regionIcon(nearest.type)),
-              label: Text('${nearest.type.label} region'),
-            ),
-          FilterChip(
-            label: const Text('Simulate'),
-            tooltip: 'Long-press the map to move there',
-            selected: _simulate,
-            onSelected: (v) => setState(() => _simulate = v),
           ),
-          if (_simulate) ...[
-            ActionChip(
-              label: const Text('+1 h'),
-              tooltip: 'Skip time forward',
-              onPressed: () => game.skipTime(const Duration(hours: 1)),
-            ),
-            if (game.liveCastles.isNotEmpty && game.siege == null)
-              ActionChip(label: const Text('Siege now'), onPressed: game.siegeNow),
-          ],
         ],
       ),
     );
+  }
+
+  String _siegeText(Siege s, DateTime now) {
+    final left = (s.distance * (1 - s.progress(now, game.combatRules))).round();
+    return tr('${s.kind.label} (attack ${s.kind.power.round()}) is $left m from your weakest wall!',
+        '${s.kind.label}來襲(攻擊 ${s.kind.power.round()}),離最弱的城牆只剩 $left 公尺!');
+  }
+
+  /// Replaces the quest while a wall is being walked.
+  Widget _wallCard() {
+    final path = game.walkedPath;
+    final min = game.rules.minLoopLength;
+    final walked = pathLength(path);
+    final String text;
+    if (path.isEmpty) {
+      text = tr('Walk ${GameState.wallStartDistance.round()} m away from the castle to start the wall',
+          '先離開城堡 ${GameState.wallStartDistance.round()} 公尺,就會開始築牆');
+    } else if (walked < min) {
+      text = tr('Walk a loop around the castle', '繞著城堡走一圈');
+    } else {
+      final back = metersBetween(path.last, path.first).round();
+      text = tr('Return to the gold circle to close it ($back m)', '走回金色圓圈就能完成城牆(還有 $back 公尺)');
+    }
+    return Panel(
+      child: Row(children: [
+        const Sprite('wall', size: 44),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text(text, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(
+                value: (walked / min).clamp(0, 1),
+                minHeight: 10,
+                color: GameColors.gold,
+                backgroundColor: GameColors.parchment,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text('${walked.round()} / ${min.round()} m', style: const TextStyle(fontSize: 12)),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _controls() {
+    final nearest = game.nearestCastle;
+    final p = game.position;
+    WildMonster? prey;
+    if (p != null) {
+      for (final m in game.monsters) {
+        if (metersBetween(p, m.position) > game.combatRules.fightRange) continue;
+        if (prey == null || metersBetween(p, m.position) < metersBetween(p, prey.position)) prey = m;
+      }
+    }
+    final target = prey;
+    final Widget main;
+    if (game.drawingWall) {
+      main = ChunkyButton(
+        label: tr('Cancel wall', '取消築牆'),
+        color: GameColors.cream,
+        edge: GameColors.woodLight,
+        onPressed: game.cancelWall,
+      );
+    } else if (target != null) {
+      main = ChunkyButton(
+        label: tr('Fight ${target.kind.label}', '挑戰${target.kind.label}'),
+        sprite: 'swords',
+        color: GameColors.red,
+        edge: GameColors.redEdge,
+        foreground: Colors.white,
+        onPressed: () => showBattle(context, game, target),
+      );
+    } else if (nearest != null && nearest.hasWall && game.placeBlockedReason != null) {
+      main = ChunkyButton(
+          label: tr('My castle', '管理城堡'), sprite: 'castle', onPressed: () => _openRegionPanel(nearest));
+    } else {
+      main = ChunkyButton(label: tr('Build a castle here', '在這裡建城堡'), sprite: 'castle', onPressed: game.placeCastle);
+    }
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+      if (_simulate) ...[
+        ActionChip(
+            label: const Text('+1 h'),
+            tooltip: tr('Skip time forward', '快轉一小時'),
+            onPressed: () => game.skipTime(const Duration(hours: 1))),
+        if (game.liveCastles.isNotEmpty && game.siege == null)
+          ActionChip(label: Text(tr('Siege now', '立刻攻城')), onPressed: game.siegeNow),
+        const SizedBox(height: 4),
+      ],
+      RoundButton(
+        icon: Icons.directions_walk,
+        tooltip: tr('Simulate: long-press the map to walk there', '模擬走路:長按地圖就會走過去'),
+        active: _simulate,
+        onPressed: () => setState(() => _simulate = !_simulate),
+      ),
+      const SizedBox(height: 10),
+      Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        const SizedBox(width: 58),
+        Expanded(child: Center(child: main)),
+        const SizedBox(width: 10),
+        RoundButton(
+          icon: Icons.my_location,
+          tooltip: tr('Center on me', '回到我的位置'),
+          onPressed: () {
+            _followPlayer = true;
+            final p = game.position;
+            if (_mapReady && p != null) mapController.move(p, mapController.camera.zoom);
+          },
+        ),
+      ]),
+    ]);
   }
 
   void _openRegionPanel(Castle castle) {
@@ -513,7 +547,7 @@ class _MapScreenState extends State<MapScreen> {
       isScrollControlled: true,
       builder: (sheetContext) => ListenableBuilder(
         listenable: game,
-        builder: (context, _) => _RegionPanel(
+        builder: (context, _) => RegionPanel(
           game: game,
           castle: castle,
           onRedraw: () {
@@ -524,11 +558,11 @@ class _MapScreenState extends State<MapScreen> {
             final ok = await showDialog<bool>(
               context: sheetContext,
               builder: (context) => AlertDialog(
-                title: const Text('Abandon region?'),
-                content: const Text('This castle and its walls will be removed.'),
+                title: Text(tr('Abandon region?', '要放棄這塊領地嗎?')),
+                content: Text(tr('This castle and its walls will be removed.', '城堡和城牆都會消失。')),
                 actions: [
-                  TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep')),
-                  TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Abandon')),
+                  TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Keep', '保留'))),
+                  TextButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Abandon', '放棄'))),
                 ],
               ),
             );
@@ -543,140 +577,19 @@ class _MapScreenState extends State<MapScreen> {
   }
 }
 
-/// One region's type, plus the shared army and upgrades.
-class _RegionPanel extends StatelessWidget {
-  const _RegionPanel({
-    required this.game,
-    required this.castle,
-    required this.onRedraw,
-    required this.onAbandon,
-  });
+/// Crumbling red, then wooden palisade, then pale stone at full strength.
+Color _wallColor(double fraction) {
+  final f = fraction.clamp(0.0, 1.0);
+  if (f <= 0) return const Color(0xFF8F8A82);
+  return f < 0.5
+      ? Color.lerp(GameColors.red, const Color(0xFFD9A35B), f * 2)!
+      : Color.lerp(const Color(0xFFD9A35B), const Color(0xFFF7F1E1), (f - 0.5) * 2)!;
+}
 
-  final GameState game;
-  final Castle castle;
-  final VoidCallback onRedraw;
-  final VoidCallback onAbandon;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!game.castles.contains(castle)) return const SizedBox(height: 120);
-    final theme = Theme.of(context);
-    final now = game.now;
-    final e = game.economy;
-    final out = game.regionOutput(castle, now);
-    final total = game.rates;
-    final wallPct = (castle.wallEfficiency(now, game.rules) * 100).round();
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('This region: ${castle.hectares.toStringAsFixed(2)} ha · walls $wallPct%',
-                style: theme.textTheme.titleMedium),
-            const SizedBox(height: 8),
-            SegmentedButton<RegionType>(
-              segments: [
-                for (final t in RegionType.values)
-                  ButtonSegment(value: t, label: Text(t.label), icon: Icon(_regionIcon(t))),
-              ],
-              selected: {castle.type},
-              onSelectionChanged: (s) => game.setRegionType(castle, s.first),
-            ),
-            const SizedBox(height: 8),
-            Text(switch (castle.type) {
-              RegionType.farming => 'Makes +${out.food.toStringAsFixed(1)} food/h.',
-              RegionType.military => 'Trains +${out.soldiers.toStringAsFixed(1)} soldiers/h '
-                  '(${game.economyRules.foodPerSoldier.toStringAsFixed(0)} food each).',
-            }),
-            Text('Weak walls slow production. Walk them to keep it up.', style: theme.textTheme.bodySmall),
-            const Divider(height: 24),
-            Text('All regions: food +${total.food.toStringAsFixed(1)}/h, '
-                'upkeep -${total.upkeep.toStringAsFixed(1)}/h, '
-                'soldiers +${total.soldiers.toStringAsFixed(1)}/h'
-                '${game.boosted ? ' (restaurant boost)' : ''}'),
-            const SizedBox(height: 4),
-            Text('Food ${e.food.toStringAsFixed(0)} · Parts ${e.parts}', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(child: Text('Garrison ${e.garrison}\nDefends walls in sieges')),
-                IconButton.filledTonal(
-                  tooltip: 'Send one to escort',
-                  onPressed: e.garrison > 0 ? () => game.reassign(1) : null,
-                  icon: const Icon(Icons.arrow_forward),
-                ),
-                const SizedBox(width: 8),
-                IconButton.filledTonal(
-                  tooltip: 'Bring one home',
-                  onPressed: e.escort > 0 ? () => game.reassign(-1) : null,
-                  icon: const Icon(Icons.arrow_back),
-                ),
-                Expanded(
-                  child: Text('Escort ${e.escort}\nFights with you in hunts', textAlign: TextAlign.end),
-                ),
-              ],
-            ),
-            const Divider(height: 24),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                FilledButton.icon(
-                  onPressed: game.canFortify(castle) ? () => game.fortify(castle) : null,
-                  icon: const Icon(Icons.shield),
-                  label: Text('Fortify +${game.combatRules.fortifyAmount.toStringAsFixed(0)} '
-                      '(${game.combatRules.fortifyCost} parts)'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: onRedraw,
-                  icon: const Icon(Icons.route),
-                  label: const Text('Redraw wall'),
-                ),
-                TextButton(onPressed: onAbandon, child: const Text('Abandon')),
-              ],
-            ),
-          ],
-        ),
+Widget _tower(double strength) => DecoratedBox(
+      decoration: BoxDecoration(
+        color: _wallColor(strength),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: GameColors.wood, width: 3),
       ),
     );
-  }
-}
-
-IconData _regionIcon(RegionType t) => switch (t) {
-      RegionType.farming => Icons.agriculture,
-      RegionType.military => Icons.shield,
-    };
-
-Color _regionColor(RegionType t) => switch (t) {
-      RegionType.farming => Colors.green.shade700,
-      RegionType.military => Colors.red.shade700,
-    };
-
-Widget _labeledIcon(IconData icon, String label, Color color) => Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 26, color: color),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.85),
-            borderRadius: BorderRadius.circular(4),
-          ),
-          child: Text(label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.bold)),
-        ),
-      ],
-    );
-
-/// Red (0) through yellow to green (full strength).
-Color _strengthColor(double fraction) {
-  final f = fraction.clamp(0.0, 1.0);
-  if (f <= 0) return Colors.grey;
-  return f < 0.5
-      ? Color.lerp(Colors.red, Colors.amber, f * 2)!
-      : Color.lerp(Colors.amber, Colors.green, (f - 0.5) * 2)!;
-}
