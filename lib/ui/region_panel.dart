@@ -17,10 +17,12 @@ Future<RegionType?> showRegionTypeChoice(BuildContext context, GameState game, C
             button: true,
             child: Container(
               padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: Color.lerp(regionColor(t), Colors.white, 0.65),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: regionColor(t), width: 3),
+              decoration: ShapeDecoration(
+                color: Color.lerp(regionColor(t), GameColors.cream, 0.6),
+                shape: BeveledRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  side: BorderSide(color: regionColor(t), width: 3),
+                ),
               ),
               child: Column(children: [
                 Sprite(regionSprite(t), size: 64),
@@ -133,7 +135,7 @@ class RegionPanel extends StatelessWidget {
                   child: ChunkyButton(
                     label: t.label,
                     sprite: regionSprite(t),
-                    color: t == castle.type ? Color.lerp(regionColor(t), Colors.white, 0.45)! : GameColors.cream,
+                    color: t == castle.type ? Color.lerp(regionColor(t), GameColors.cream, 0.45)! : GameColors.cream,
                     edge: t == castle.type ? regionColor(t) : GameColors.woodLight,
                     onPressed: () => game.setRegionType(castle, t),
                   ),

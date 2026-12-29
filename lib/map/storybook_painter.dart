@@ -3,28 +3,28 @@ import 'dart:ui';
 
 import 'mvt.dart';
 
-/// Colors of the storybook map, shared with the rest of the game's look.
+/// Colors of the map: ink and washes on vellum, shared with the rest of the game's look.
 abstract final class MapColors {
-  static const grass = Color(0xFFB4DB78);
-  static const grassLight = Color(0xFFC2E588);
-  static const tuft = Color(0xFF8CBF55);
-  static const park = Color(0xFF93CB5F);
-  static const forest = Color(0xFF79B552);
-  static const water = Color(0xFF63C3E6);
-  static const shore = Color(0xFFF3E3AE);
-  static const wave = Color(0xFFA9E3F5);
-  static const road = Color(0xFFF8E9BF);
-  static const roadEdge = Color(0xFFD3B273);
-  static const highway = Color(0xFFF9D27A);
-  static const highwayEdge = Color(0xFFC98F3C);
-  static const outline = Color(0xFF6E4A33);
+  static const grass = Color(0xFFDCCCA0);
+  static const grassLight = Color(0xFFE6D9B4);
+  static const tuft = Color(0xFF9C8F5E);
+  static const park = Color(0xFFB5B174);
+  static const forest = Color(0xFF8F955A);
+  static const water = Color(0xFF7FA3AE);
+  static const shore = Color(0xFFF0E4C2);
+  static const wave = Color(0xFF48646F);
+  static const road = Color(0xFFF3E9CB);
+  static const roadEdge = Color(0xFF8E7650);
+  static const highway = Color(0xFFE0BE76);
+  static const highwayEdge = Color(0xFF7A5526);
+  static const outline = Color(0xFF2A1D16);
   static const roofs = [
-    Color(0xFFE8734E),
-    Color(0xFFE8734E),
-    Color(0xFFDB5F45),
-    Color(0xFFF08B55),
-    Color(0xFF5C93C4),
-    Color(0xFFB9789B),
+    Color(0xFF55657D),
+    Color(0xFF55657D),
+    Color(0xFF465469),
+    Color(0xFF6C7480),
+    Color(0xFF9A4438),
+    Color(0xFF86603F),
   ];
 }
 
@@ -192,7 +192,7 @@ class _TilePainter {
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeWidth = m(0.7);
-    const petals = [Color(0xFFFFFFFF), Color(0xFFFFE36E), Color(0xFFFFB3C7)];
+    const petals = [Color(0xFFF7F0DA), Color(0xFFB8862F), Color(0xFF9A4438)];
     _scatter(17, 2, (p, rng) {
       if (rng.nextDouble() < 0.7) {
         for (final dx in const [-1.4, 0.0, 1.4]) {
@@ -315,8 +315,8 @@ class _TilePainter {
     final top = [for (final p in ring) p + up];
     canvas.drawPath(Path()..addPolygon([for (final p in ring) p + Offset(m(3), m(1.5))], true),
         Paint()..color = const Color(0x33402A10));
-    final wall = Paint()..color = const Color(0xFFFBEFD5);
-    final wallDark = Paint()..color = const Color(0xFFE2CDA4);
+    final wall = Paint()..color = const Color(0xFFDDD2B8);
+    final wallDark = Paint()..color = const Color(0xFFAFA38A);
     final line = Paint()
       ..color = MapColors.outline
       ..style = PaintingStyle.stroke
@@ -333,12 +333,12 @@ class _TilePainter {
     if (ring.length <= 6 && b.longestSide < m(38)) {
       // Pitched roof: every edge rises to a middle point, lit from the top left.
       final peak = top.reduce((a, c) => a + c) / top.length.toDouble() -
-          Offset(0, math.min(m(5), b.shortestSide * 0.25));
+          Offset(0, math.min(m(9), b.shortestSide * 0.5));
       for (var i = 0; i < top.length; i++) {
         final p = top[i], q = top[(i + 1) % top.length];
         final mid = (p + q) / 2 - peak;
         final d = mid.distance == 0 ? 0.0 : (mid.dx + mid.dy) / mid.distance / math.sqrt2;
-        final color = Color.lerp(h.roof, d > 0 ? const Color(0xFF5A2A20) : const Color(0xFFFFF0D0), d.abs() * 0.28)!;
+        final color = Color.lerp(h.roof, d > 0 ? const Color(0xFF15100E) : const Color(0xFFF1E6CC), d.abs() * 0.34)!;
         final face = Path()..addPolygon([p, q, peak], true);
         canvas.drawPath(face, Paint()..color = color);
         canvas.drawPath(face, line);
@@ -355,11 +355,31 @@ class _TilePainter {
       canvas.drawPath(
           roof,
           Paint()
-            ..color = const Color(0xFFF1E2C2)
+            ..color = const Color(0xFFCDC1A6)
             ..style = PaintingStyle.stroke
             ..strokeWidth = m(5));
       canvas.restore();
       canvas.drawPath(whole, line);
+      if (b.longestSide > m(45)) _turrets(top, line);
+    }
+  }
+
+  /// Pointed slate turrets on the corners of big buildings.
+  void _turrets(List<Offset> top, Paint line) {
+    final placed = <Offset>[];
+    for (final p in [...top]..sort((a, b) => a.dy.compareTo(b.dy))) {
+      if (placed.any((q) => (q - p).distance < m(26))) continue;
+      placed.add(p);
+      if (placed.length > 4) break;
+      final w = m(3);
+      final body = Rect.fromLTRB(p.dx - w, p.dy - m(4), p.dx + w, p.dy + m(4));
+      canvas.drawRect(body, Paint()..color = const Color(0xFFDDD2B8));
+      canvas.drawRect(Rect.fromLTRB(p.dx, body.top, body.right, body.bottom), Paint()..color = const Color(0xFFAFA38A));
+      canvas.drawRect(body, line);
+      final tip = Offset(p.dx, body.top - m(10));
+      final roof = Path()..addPolygon([body.topLeft - Offset(m(1), 0), tip, body.topRight + Offset(m(1), 0)], true);
+      canvas.drawPath(roof, Paint()..color = const Color(0xFF465469));
+      canvas.drawPath(roof, line);
     }
   }
 
@@ -369,7 +389,7 @@ class _TilePainter {
     void plant(double spacing, int salt, bool Function(Offset, math.Random) wanted) {
       _scatter(spacing, salt, (p, rng) {
         final r = 2.6 + rng.nextDouble() * 1.8;
-        final pine = rng.nextDouble() < 0.3;
+        final pine = rng.nextDouble() < 0.75;
         if (!wanted(p, rng)) return;
         if (water.any((w) => w.contains(p))) return;
         if (roads.any((road) => road.near(p, m(r)))) return;
@@ -390,25 +410,25 @@ class _TilePainter {
     canvas.drawOval(Rect.fromCenter(center: p + Offset(r * 0.3, 0), width: r * 2.2, height: r),
         Paint()..color = const Color(0x33402A10));
     canvas.drawRect(Rect.fromLTWH(p.dx - r * 0.18, p.dy - r * 0.9, r * 0.36, r * 0.9),
-        Paint()..color = const Color(0xFF8A5A3A));
+        Paint()..color = const Color(0xFF4D3828));
     final line = Paint()
-      ..color = const Color(0xFF3F7A3A)
+      ..color = const Color(0xFF2A2A18)
       ..style = PaintingStyle.stroke
       ..strokeJoin = StrokeJoin.round
       ..strokeWidth = m(0.6);
     if (t.pine) {
       final path = Path()
-        ..moveTo(p.dx, p.dy - r * 3.4)
-        ..lineTo(p.dx + r, p.dy - r * 0.6)
-        ..lineTo(p.dx - r, p.dy - r * 0.6)
+        ..moveTo(p.dx, p.dy - r * 4.2)
+        ..lineTo(p.dx + r * 0.8, p.dy - r * 0.6)
+        ..lineTo(p.dx - r * 0.8, p.dy - r * 0.6)
         ..close();
-      canvas.drawPath(path, Paint()..color = const Color(0xFF4E9A56));
+      canvas.drawPath(path, Paint()..color = const Color(0xFF5F6B40));
       canvas.drawPath(path, line);
     } else {
       final c = p - Offset(0, r * 1.7);
-      canvas.drawCircle(c, r, Paint()..color = const Color(0xFF6DB44B));
+      canvas.drawCircle(c, r, Paint()..color = const Color(0xFF8A8A4C));
       canvas.drawCircle(c, r, line);
-      canvas.drawCircle(c - Offset(r * 0.3, r * 0.35), r * 0.4, Paint()..color = const Color(0xFF9AD66B));
+      canvas.drawCircle(c - Offset(r * 0.3, r * 0.35), r * 0.4, Paint()..color = const Color(0xFFB3AE6C));
     }
   }
 }

@@ -65,6 +65,11 @@ flutter:
   assets:
     - assets/sprites/
 
+  fonts:
+    - family: NotoSerifTC
+      fonts:
+        - asset: assets/fonts/NotoSerifTC-Subset.ttf
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg

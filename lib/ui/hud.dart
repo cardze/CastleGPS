@@ -18,7 +18,9 @@ class ResourceBar extends StatelessWidget {
     final r = game.rates;
     final net = r.food - r.upkeep;
     return Panel(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      color: GameColors.wood,
+      ink: GameColors.cream,
       child: Row(children: [
         _item('food', e.food.floor(), tr('Food', '糧食'),
             note: net == 0 ? null : '${net > 0 ? '+' : ''}${net.toStringAsFixed(0)}/h', bad: net < 0),
@@ -49,10 +51,10 @@ class ResourceBar extends StatelessWidget {
                     height: 1.2,
                     fontWeight: FontWeight.w700,
                     color: note == null
-                        ? GameColors.woodLight
+                        ? const Color(0xFFCBB98C)
                         : bad
-                            ? GameColors.redEdge
-                            : GameColors.greenEdge,
+                            ? const Color(0xFFF08C78)
+                            : const Color(0xFFB9CF7E),
                   ),
                 ),
               ]),
@@ -100,7 +102,7 @@ class QuestCard extends StatelessWidget {
     final p = game.position;
     return Panel(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      color: done ? const Color(0xFFFFE58A) : GameColors.cream,
+      color: done ? const Color(0xFFF0D48A) : GameColors.cream,
       child: Row(children: [
         Sprite(done ? 'trophy' : 'quest', size: 40),
         const SizedBox(width: 8),
@@ -157,10 +159,7 @@ class Notice extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         margin: const EdgeInsets.only(top: 8),
         padding: const EdgeInsets.fromLTRB(8, 6, 14, 6),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.92),
-          borderRadius: BorderRadius.circular(22),
-        ),
+        decoration: ShapeDecoration(color: color.withValues(alpha: 0.94), shape: gothicFrame),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           Sprite(sprite, size: 26),
           const SizedBox(width: 6),

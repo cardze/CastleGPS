@@ -3,20 +3,20 @@ import 'package:flutter/material.dart';
 import '../game/castle.dart';
 import '../game/combat.dart';
 
-/// The game's look: cream parchment, dark wood outlines, chunky gold buttons.
+/// The game's look: vellum pages, black iron, gold leaf and oxblood.
 abstract final class GameColors {
-  static const cream = Color(0xFFFFF6DF);
-  static const parchment = Color(0xFFF6E3B5);
-  static const wood = Color(0xFF5B3A26);
-  static const woodLight = Color(0xFF8B6244);
-  static const gold = Color(0xFFFFC53D);
-  static const goldEdge = Color(0xFFC98313);
-  static const green = Color(0xFF6CBF45);
-  static const greenEdge = Color(0xFF3F8428);
-  static const red = Color(0xFFE5533D);
-  static const redEdge = Color(0xFF9E2F20);
-  static const blue = Color(0xFF3D9BE0);
-  static const blueEdge = Color(0xFF22689E);
+  static const cream = Color(0xFFF0E5C6);
+  static const parchment = Color(0xFFD3C194);
+  static const wood = Color(0xFF241813);
+  static const woodLight = Color(0xFF6D5640);
+  static const gold = Color(0xFFD9AE4F);
+  static const goldEdge = Color(0xFF8A6420);
+  static const green = Color(0xFF6B7F3C);
+  static const greenEdge = Color(0xFF3E4E20);
+  static const red = Color(0xFFA12E2B);
+  static const redEdge = Color(0xFF5E1518);
+  static const blue = Color(0xFF3D6496);
+  static const blueEdge = Color(0xFF1F3A60);
 }
 
 ThemeData gameTheme() {
@@ -27,18 +27,32 @@ ThemeData gameTheme() {
       onSurface: GameColors.wood,
     ),
     useMaterial3: true,
+    fontFamily: 'NotoSerifTC',
   );
   return base.copyWith(
+    dialogTheme: const DialogThemeData(backgroundColor: GameColors.cream, shape: BeveledRectangleBorder()),
     textTheme: base.textTheme.apply(bodyColor: GameColors.wood, displayColor: GameColors.wood),
     snackBarTheme: const SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: GameColors.wood,
       contentTextStyle: TextStyle(color: GameColors.cream, fontWeight: FontWeight.w600),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(14))),
+      shape: gothicFrame,
     ),
-    bottomSheetTheme: const BottomSheetThemeData(backgroundColor: GameColors.cream),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: GameColors.cream,
+      shape: BeveledRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+        side: BorderSide(color: GameColors.goldEdge, width: 3),
+      ),
+    ),
   );
 }
+
+/// Cut corners with a gold edge, like a reliquary plate.
+const gothicFrame = BeveledRectangleBorder(
+  borderRadius: BorderRadius.all(Radius.circular(12)),
+  side: BorderSide(color: GameColors.goldEdge, width: 2),
+);
 
 /// One of the pictures in assets/sprites.
 class Sprite extends StatelessWidget {
@@ -100,23 +114,28 @@ Color oddsColor(double odds) => odds >= 0.75
 
 /// A parchment card with a wooden frame.
 class Panel extends StatelessWidget {
-  const Panel({super.key, required this.child, this.padding = const EdgeInsets.all(12), this.color = GameColors.cream});
+  const Panel({super.key, required this.child, this.padding = const EdgeInsets.all(12), this.color = GameColors.cream, this.ink = GameColors.wood});
   final Widget child;
   final EdgeInsets padding;
   final Color color;
+  final Color ink;
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: padding,
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: GameColors.wood, width: 2.5),
-          boxShadow: const [BoxShadow(color: Color(0x55402A10), offset: Offset(0, 4))],
+        padding: const EdgeInsets.all(4),
+        decoration: const ShapeDecoration(
+          color: GameColors.wood,
+          shape: gothicFrame,
+          shadows: [BoxShadow(color: Color(0x66201208), offset: Offset(0, 4), blurRadius: 3)],
         ),
-        child: DefaultTextStyle.merge(
-          style: const TextStyle(color: GameColors.wood),
-          child: child,
+        // The dark iron frame shows around the page inside it.
+        child: Container(
+          padding: padding,
+          decoration: ShapeDecoration(
+            color: color,
+            shape: const BeveledRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(9))),
+          ),
+          child: DefaultTextStyle.merge(style: TextStyle(color: ink), child: child),
         ),
       );
 }
@@ -171,11 +190,13 @@ class _ChunkyButtonState extends State<ChunkyButton> {
           margin: EdgeInsets.only(top: press, bottom: 5 - press),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           constraints: const BoxConstraints(minHeight: 48),
-          decoration: BoxDecoration(
-            color: on ? widget.color : const Color(0xFFD9CDB4),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: GameColors.wood, width: 2.5),
-            boxShadow: [BoxShadow(color: on ? widget.edge : const Color(0xFF9D917A), offset: Offset(0, 5 - press))],
+          decoration: ShapeDecoration(
+            color: on ? widget.color : const Color(0xFFC9BC98),
+            shape: const BeveledRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(10)),
+              side: BorderSide(color: GameColors.wood, width: 2.5),
+            ),
+            shadows: [BoxShadow(color: on ? widget.edge : const Color(0xFF8F8467), offset: Offset(0, 5 - press))],
           ),
           child: Row(
             mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
@@ -193,7 +214,7 @@ class _ChunkyButtonState extends State<ChunkyButton> {
                     fontSize: 16,
                     height: 1.2,
                     fontWeight: FontWeight.w800,
-                    color: on ? widget.foreground : const Color(0xFF8C7F68),
+                    color: on ? widget.foreground : const Color(0xFF6F6550),
                   ),
                 ),
               ),
@@ -239,6 +260,7 @@ class OutlinedLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     TextStyle style(Paint? stroke) => TextStyle(
+          fontFamily: 'sans-serif', // the bundled font lacks many characters in shop names
           fontSize: size,
           height: 1.2,
           fontWeight: FontWeight.w800,

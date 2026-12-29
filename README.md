@@ -22,9 +22,9 @@ A location-based game where you build a castle on the real map and keep its wall
 
 Tuning numbers live in `WallRules` (`lib/game/castle.dart`), `EconomyRules` (`lib/game/economy.dart`) and `CombatRules` (`lib/game/combat.dart`) and `BonusRules` (`lib/game/bonus.dart`).
 
-## Storybook look, quests and treasure
+## Gothic look, quests and treasure
 
-- The map is drawn by the app itself: `lib/map/` loads OpenStreetMap data as vector tiles from [OpenFreeMap](https://openfreemap.org) and paints meadows, cottages, woods and sandy streets instead of a street map.
+- The map is drawn by the app itself: `lib/map/` loads OpenStreetMap data as vector tiles from [OpenFreeMap](https://openfreemap.org) and paints an ink-and-vellum map of slate roofs, spires and dark pines instead of a street map.
 - **Quests** lead a new player through hunting, building, walking a wall and defending it. The card at the top shows the way, the distance and the reward (`lib/game/quests.dart`).
 - **Treasure chests** lie on nearby streets. Walk within 25 m to open one.
 - The first monster is a weak goblin close by. Monsters and chests are placed on walkable streets where the map knows them.
@@ -32,7 +32,7 @@ Tuning numbers live in `WallRules` (`lib/game/castle.dart`), `EconomyRules` (`li
 - Text is in Traditional Chinese on phones set to Chinese, and English otherwise.
 - **Simulate** is the walking-person button.
 
-Characters are Microsoft Fluent Emoji (MIT), see [assets/README.md](assets/README.md).
+Art credits are in [assets/README.md](assets/README.md).
 
 ## Run it
 

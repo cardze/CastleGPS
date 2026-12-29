@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import '../game/combat.dart';
 import '../game/game_state.dart';
 import '../l10n.dart';
-import '../map/storybook_painter.dart';
 import 'theme.dart';
 
 /// The fight screen: size up the monster, then watch the clash and the result.
@@ -151,7 +150,7 @@ class _BattleState extends State<_Battle> with SingleTickerProviderStateMixin {
     return ClipRRect(
       borderRadius: BorderRadius.circular(14),
       child: CustomPaint(
-        painter: const _Meadow(),
+        painter: const _Dusk(),
         child: SizedBox(
           height: 230,
         child: Transform.translate(
@@ -165,7 +164,7 @@ class _BattleState extends State<_Battle> with SingleTickerProviderStateMixin {
                 child: Stack(alignment: Alignment.bottomCenter, children: [
                   for (var i = 0; i < math.min(4, _escort); i++)
                     Positioned(left: i * 34, bottom: i.isEven ? 62 : 50, child: const Sprite('soldier', size: 58)),
-                  Sprite('hero', size: 100, faded: outcome != null && !outcome.won),
+                  Sprite('hero', size: 112, faded: outcome != null && !outcome.won),
                 ]),
               ),
             ),
@@ -174,7 +173,7 @@ class _BattleState extends State<_Battle> with SingleTickerProviderStateMixin {
               child: Transform.rotate(
                 angle: outcome?.won ?? false ? 1.4 : 0,
                 child: Sprite(monsterSprite(kind),
-                    size: 104 + math.min(40, kind.power / 2.5), faded: outcome?.won ?? false),
+                    size: 112 + math.min(40, kind.power / 2.5), faded: outcome?.won ?? false),
               ),
             ),
             if (hit) const Sprite('impact', size: 120),
@@ -188,9 +187,9 @@ class _BattleState extends State<_Battle> with SingleTickerProviderStateMixin {
   }
 }
 
-/// The field the fight happens on: sky, far hills, trees and grass.
-class _Meadow extends CustomPainter {
-  const _Meadow();
+/// The field the fight happens on: a red dusk, a ruined abbey and dark hills.
+class _Dusk extends CustomPainter {
+  const _Dusk();
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -202,29 +201,60 @@ class _Meadow extends CustomPainter {
           ..shader = const LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Color(0xFF7CCBF0), Color(0xFFE3F6F1)],
+            stops: [0, 0.4, 0.72],
+            colors: [Color(0xFF26233D), Color(0xFF7C3B45), Color(0xFFE0A25A)],
           ).createShader(all));
-    final cloud = Paint()..color = Colors.white.withValues(alpha: 0.85);
-    for (final (x, y, r) in const [(0.16, 0.18, 0.05), (0.8, 0.12, 0.06)]) {
-      for (final (dx, k) in const [(-1.1, 0.7), (0.0, 1.0), (1.1, 0.75)]) {
-        canvas.drawCircle(Offset(w * (x + dx * r), h * y - k * w * r * 0.3), w * r * k, cloud);
-      }
-    }
+    canvas.drawCircle(Offset(w * 0.5, h * 0.42), h * 0.2, Paint()..color = const Color(0xFFF6D9A0));
+
     void hill(double x, double top, double rx, Color color) => canvas.drawOval(
         Rect.fromCenter(center: Offset(w * x, h * (top + 0.5)), width: w * rx, height: h), Paint()..color = color);
-    hill(0.15, 0.36, 0.9, const Color(0xFFA9DDB0));
-    hill(0.85, 0.32, 1, const Color(0xFF9AD49B));
-    hill(0.5, 0.52, 2.4, MapColors.park);
-    for (final (x, y, r) in const [(0.05, 0.6, 0.05), (0.42, 0.57, 0.035), (0.56, 0.58, 0.04), (0.95, 0.6, 0.055)]) {
-      final foot = Offset(w * x, h * y);
-      canvas.drawRect(Rect.fromCenter(center: foot - Offset(0, w * r * 0.4), width: w * r * 0.35, height: w * r),
-          Paint()..color = const Color(0xFF8A5A3A));
-      canvas.drawCircle(foot - Offset(0, w * r * 1.6), w * r, Paint()..color = MapColors.forest);
-      canvas.drawCircle(foot - Offset(w * r * 0.3, w * r * 1.9), w * r * 0.4, Paint()..color = MapColors.grass);
+    hill(0.1, 0.5, 1.1, const Color(0xFF6B3A40));
+    hill(0.95, 0.48, 1, const Color(0xFF5B3440));
+
+    // Abbey: two towers, a gable and lancet windows against the sun.
+    final stone = Paint()..color = const Color(0xFF33202B);
+    void tower(double x, double top, double tw) {
+      canvas.drawRect(Rect.fromLTRB(w * x, h * top, w * (x + tw), h * 0.7), stone);
+      canvas.drawPath(
+          Path()
+            ..moveTo(w * (x - 0.008), h * top)
+            ..lineTo(w * (x + tw / 2), h * (top - 0.2))
+            ..lineTo(w * (x + tw + 0.008), h * top)
+            ..close(),
+          stone);
     }
-    hill(0.5, 0.7, 3, MapColors.grass);
+
+    tower(0.4, 0.34, 0.05);
+    tower(0.55, 0.34, 0.05);
+    tower(0.68, 0.46, 0.03);
+    canvas.drawPath(
+        Path()
+          ..moveTo(w * 0.44, h * 0.7)
+          ..lineTo(w * 0.44, h * 0.44)
+          ..lineTo(w * 0.5, h * 0.3)
+          ..lineTo(w * 0.56, h * 0.44)
+          ..lineTo(w * 0.71, h * 0.5)
+          ..lineTo(w * 0.71, h * 0.7)
+          ..close(),
+        stone);
+    final light = Paint()..color = const Color(0xFFF2C06A);
+    canvas.drawCircle(Offset(w * 0.5, h * 0.45), h * 0.035, light);
+    for (final x in const [0.425, 0.575, 0.625, 0.66]) {
+      final c = Offset(w * x, h * 0.54);
+      canvas.drawPath(
+          Path()
+            ..moveTo(c.dx - w * 0.008, c.dy + h * 0.05)
+            ..lineTo(c.dx - w * 0.008, c.dy)
+            ..lineTo(c.dx, c.dy - h * 0.035)
+            ..lineTo(c.dx + w * 0.008, c.dy)
+            ..lineTo(c.dx + w * 0.008, c.dy + h * 0.05)
+            ..close(),
+          light);
+    }
+    hill(0.5, 0.64, 2.6, const Color(0xFF4A3A2C));
+    hill(0.5, 0.8, 3, const Color(0xFF33281F));
   }
 
   @override
-  bool shouldRepaint(_Meadow old) => false;
+  bool shouldRepaint(_Dusk old) => false;
 }

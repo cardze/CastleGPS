@@ -378,7 +378,7 @@ class _MapScreenState extends State<MapScreen> {
                   if (siege != null)
                     _marker(siege.positionAt(now, game.combatRules), 90, 112,
                         MonsterToken(kind: siege.kind, attacking: true)),
-                  if (p != null) _marker(p, 60, 64, const Standee('hero', size: 60)),
+                  if (p != null) _marker(p, 74, 80, const Standee('hero', size: 74)),
                 ],
               ),
               const RichAttributionWidget(
@@ -388,6 +388,7 @@ class _MapScreenState extends State<MapScreen> {
                   TextSourceAttribution('OpenStreetMap contributors'),
                   TextSourceAttribution('OpenMapTiles'),
                   TextSourceAttribution('OpenFreeMap', prependCopyright: false),
+                  TextSourceAttribution('Icons: game-icons.net, CC BY 3.0', prependCopyright: false),
                 ],
               ),
             ],
@@ -577,13 +578,13 @@ class _MapScreenState extends State<MapScreen> {
   }
 }
 
-/// Crumbling red, then wooden palisade, then pale stone at full strength.
+/// Crumbling red, then timber, then pale stone at full strength.
 Color _wallColor(double fraction) {
   final f = fraction.clamp(0.0, 1.0);
   if (f <= 0) return const Color(0xFF8F8A82);
   return f < 0.5
-      ? Color.lerp(GameColors.red, const Color(0xFFD9A35B), f * 2)!
-      : Color.lerp(const Color(0xFFD9A35B), const Color(0xFFF7F1E1), (f - 0.5) * 2)!;
+      ? Color.lerp(GameColors.red, const Color(0xFFB98A4C), f * 2)!
+      : Color.lerp(const Color(0xFFB98A4C), const Color(0xFFE9E1CB), (f - 0.5) * 2)!;
 }
 
 Widget _tower(double strength) => DecoratedBox(

@@ -69,13 +69,13 @@ class CastleToken extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!castle.hasWall) return const Align(alignment: Alignment.bottomCenter, child: Standee('camp', size: 58));
+    if (!castle.hasWall) return const Align(alignment: Alignment.bottomCenter, child: Standee('camp', size: 64));
     return Semantics(
       button: true,
       label: castle.type.label,
       excludeSemantics: true,
       child: Stack(alignment: Alignment.bottomCenter, children: [
-        Standee(ruin ? 'ruin' : 'castle', size: ruin ? 64 : 88),
+        Standee(ruin ? 'ruin' : 'castle', size: ruin ? 72 : 92),
         if (!ruin)
           Positioned(
             right: 0,
