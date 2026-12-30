@@ -32,6 +32,8 @@ flutter test        # game logic tests
 flutter run         # install on the connected phone
 ```
 
+No computer? Every push builds an installable APK. Open the latest **Android APK** run in the repo's Actions tab (signed in to GitHub) and download the `.apk` under Artifacts.
+
 Map tiles come from OSM's public tile server, which is fine for personal testing only. A public release should host its own tiles (MapLibre + Protomaps, see the concept doc).
 
 ## License
