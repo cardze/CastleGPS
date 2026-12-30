@@ -4,11 +4,13 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../l10n.dart';
 import 'bonus.dart';
 import 'castle.dart';
 import 'combat.dart';
 import 'economy.dart';
 import 'geo.dart';
+import 'quests.dart';
 
 /// Saves and loads the game. The app uses SharedPreferences; tests use memory.
 abstract class GameStorage {
@@ -44,6 +46,19 @@ class BonusEvent extends GameEvent {
   final DateTime boostUntil;
 }
 
+class ChestEvent extends GameEvent {
+  ChestEvent({this.food = 0, this.parts = 0});
+  final int food;
+  final int parts;
+}
+
+/// A treasure chest on the street. Walking up to it opens it.
+class Chest {
+  Chest({required this.id, required this.position});
+  final int id;
+  final LatLng position;
+}
+
 /// Holds the player's regions, stores and army, and turns GPS updates and time
 /// into wall drawing, production, sieges, hunts and bonus visits.
 class GameState extends ChangeNotifier {
@@ -53,6 +68,7 @@ class GameState extends ChangeNotifier {
     this.combatRules = const CombatRules(),
     this.bonusRules = const BonusRules(),
     this.storage,
+    this.chestCount = 5,
     DateTime Function()? clock,
     math.Random? random,
   })  : _clock = clock ?? DateTime.now,
@@ -65,8 +81,18 @@ class GameState extends ChangeNotifier {
   final CombatRules combatRules;
   final BonusRules bonusRules;
   final GameStorage? storage;
+
+  /// How many treasure chests lie around the player.
+  final int chestCount;
+
+  /// Moves a spawn point onto a nearby street, or returns null if there is
+  /// none. Set by the map, which knows the streets.
+  LatLng? Function(LatLng)? snapToStreet;
   final DateTime Function() _clock;
   final math.Random _rng;
+
+  /// How close (meters) you must walk to open a chest.
+  static const double chestRadius = 25;
 
   /// Debug: time skipped forward by the player.
   Duration _timeOffset = Duration.zero;
@@ -94,6 +120,14 @@ class GameState extends ChangeNotifier {
   DateTime? nextSiegeAt;
   final List<WildMonster> monsters = [];
   int _nextMonsterId = 0;
+  final List<Chest> chests = [];
+  int _nextChestId = 0;
+
+  /// Separate from [_rng], so chests don't change how fights roll.
+  final math.Random _chestRng = math.Random();
+
+  final Stats stats = Stats();
+  final Set<Quest> claimedQuests = {};
 
   /// Nearby bonus places (restaurants) loaded from map data.
   List<BonusPoint> bonusPoints = [];
@@ -142,6 +176,31 @@ class GameState extends ChangeNotifier {
       }
     }
     return best;
+  }
+
+  /// The goal to show now: a finished one to claim first, then the next one.
+  Quest? get currentQuest {
+    Quest? next;
+    for (final q in Quest.values) {
+      if (claimedQuests.contains(q) || !q.isAvailable(this)) continue;
+      if (q.isDone(this)) return q;
+      next ??= q;
+    }
+    return next;
+  }
+
+  /// Pays out a finished quest once.
+  bool claimQuest(Quest q) {
+    if (!q.isDone(this) || !claimedQuests.add(q)) return false;
+    _update();
+    economy
+      ..food += q.reward.food
+      ..escort += q.reward.escort
+      ..garrison += q.reward.garrison
+      ..parts += q.reward.parts;
+    _save();
+    notifyListeners();
+    return true;
   }
 
   bool _isLive(Castle c) => c.hasWall && !c.isRuin(now, rules);
@@ -207,6 +266,10 @@ class GameState extends ChangeNotifier {
     if (collected != null) {
       bonusCollectedAt.addAll(collected.map((k, v) => MapEntry(k, DateTime.parse(v as String))));
     }
+    final statsJson = json['stats'];
+    if (statsJson != null) stats.read(statsJson as Map<String, dynamic>);
+    final claimed = json['claimedQuests'] as List? ?? const [];
+    claimedQuests.addAll(Quest.values.where((q) => claimed.contains(q.name)));
     _update();
     notifyListeners();
   }
@@ -219,6 +282,8 @@ class GameState extends ChangeNotifier {
       'nextSiegeAt': nextSiegeAt?.toIso8601String(),
       'boostUntil': boostUntil?.toIso8601String(),
       'bonusCollectedAt': bonusCollectedAt.map((k, v) => MapEntry(k, v.toIso8601String())),
+      'stats': stats.toJson(),
+      'claimedQuests': [for (final q in claimedQuests) q.name],
     }));
   }
 
@@ -274,7 +339,7 @@ class GameState extends ChangeNotifier {
       startedAt: now,
     );
     nextSiegeAt = null;
-    message = 'A monster is marching on your weakest wall!';
+    message = tr('A monster is marching on your weakest wall!', '怪物正朝你最弱的城牆前進!');
     _save();
   }
 
@@ -288,6 +353,7 @@ class GameState extends ChangeNotifier {
       rules: combatRules,
     );
     segment.reinforce(-outcome.wallDamage, now, rules);
+    if (outcome.held) stats.siegesHeld++;
     economy.garrison -= outcome.garrisonLost;
     economy.food -= outcome.foodLost;
     siege = null;
@@ -297,18 +363,62 @@ class GameState extends ChangeNotifier {
     _save();
   }
 
-  /// Keeps a few wild monsters within reach of the player.
-  void _ensureMonsters(LatLng p) {
+  /// Keeps a few wild monsters and chests within reach of the player.
+  void _populate(LatLng p) {
     monsters.removeWhere((m) => metersBetween(m.position, p) > 600);
     while (monsters.length < wildMonsterCount) {
-      final distance = 120 + _rng.nextDouble() * 280;
+      // A beginner's first monster is weak and close by.
+      final first = stats.huntsWon == 0 && !monsters.any((m) => m.kind == MonsterKind.all.first);
+      final distance = first ? 45 + _rng.nextDouble() * 25 : 120 + _rng.nextDouble() * 280;
       final bearing = _rng.nextDouble() * 2 * math.pi;
       monsters.add(WildMonster(
         id: _nextMonsterId++,
-        kind: MonsterKind.random(_rng),
-        position: offsetBy(p, distance, bearing),
+        kind: first ? MonsterKind.all.first : MonsterKind.random(_rng),
+        position: _onStreet(offsetBy(p, distance, bearing)),
       ));
     }
+    chests.removeWhere((c) => metersBetween(c.position, p) > 400);
+    while (chests.length < chestCount) {
+      final at = offsetBy(p, 50 + _chestRng.nextDouble() * 170, _chestRng.nextDouble() * 2 * math.pi);
+      chests.add(Chest(id: _nextChestId++, position: _onStreet(at)));
+    }
+  }
+
+  LatLng _onStreet(LatLng p) => snapToStreet?.call(p) ?? p;
+
+  /// Moves what already spawned onto the streets once the map knows them.
+  void onStreetsLoaded() {
+    final p = position;
+    if (p == null) return;
+    for (var i = 0; i < monsters.length; i++) {
+      final m = monsters[i];
+      monsters[i] = WildMonster(id: m.id, kind: m.kind, position: _onStreet(m.position));
+    }
+    for (var i = 0; i < chests.length; i++) {
+      chests[i] = Chest(id: chests[i].id, position: _onStreet(chests[i].position));
+    }
+    notifyListeners();
+  }
+
+  void _openChests(LatLng p) {
+    final near = chests.where((c) => metersBetween(c.position, p) <= chestRadius).toList();
+    if (near.isEmpty) return;
+    _update();
+    var food = 0, parts = 0;
+    for (final c in near) {
+      chests.remove(c);
+      stats.chestsOpened++;
+      if (_chestRng.nextDouble() < 0.3) {
+        parts++;
+      } else {
+        food += 4 + _chestRng.nextInt(5);
+      }
+    }
+    economy
+      ..food += food
+      ..parts += parts;
+    pendingEvent ??= ChestEvent(food: food, parts: parts);
+    _save();
   }
 
   double? distanceTo(LatLng point) {
@@ -320,7 +430,7 @@ class GameState extends ChangeNotifier {
   HuntOutcome? hunt(WildMonster monster) {
     final d = distanceTo(monster.position);
     if (d == null || d > combatRules.fightRange) {
-      message = 'Walk closer to the ${monster.kind.name} to fight it.';
+      message = tr('Walk closer to the ${monster.kind.name} to fight it.', '再走近一點才能和${monster.kind.label}戰鬥。');
       notifyListeners();
       return null;
     }
@@ -333,7 +443,10 @@ class GameState extends ChangeNotifier {
     );
     economy.escort -= outcome.escortsLost;
     economy.parts += outcome.partsGained;
-    if (outcome.won) monsters.remove(monster);
+    if (outcome.won) {
+      monsters.remove(monster);
+      stats.huntsWon++;
+    }
     pendingEvent = HuntEvent(monster.kind, outcome);
     _save();
     notifyListeners();
@@ -342,10 +455,20 @@ class GameState extends ChangeNotifier {
 
   /// Replaces the nearby bonus places, keeping their collection cooldowns.
   void setBonusPoints(List<BonusPoint> points) {
-    bonusPoints = points;
+    bonusPoints = _spread(points);
     final p = position;
     if (p != null) _collectBonuses(p);
     notifyListeners();
+  }
+
+  /// Thins out crowded streets, so taverns don't cover each other. Picks in id
+  /// order, so the same ones stay when the list is loaded again.
+  List<BonusPoint> _spread(List<BonusPoint> points) {
+    final kept = <BonusPoint>[];
+    for (final b in List.of(points)..sort((a, b) => a.id.compareTo(b.id))) {
+      if (kept.every((k) => metersBetween(k.position, b.position) >= bonusRules.minSpacing)) kept.add(b);
+    }
+    return kept;
   }
 
   /// Whether [point] can be collected now (its cooldown has passed).
@@ -390,7 +513,8 @@ class GameState extends ChangeNotifier {
     _update();
     economy.parts -= combatRules.fortifyCost;
     c.fortify(combatRules.fortifyAmount, now, rules);
-    message = 'Walls fortified.';
+    stats.fortified++;
+    message = tr('Walls fortified.', '城牆強化完成!');
     _save();
     notifyListeners();
   }
@@ -427,16 +551,18 @@ class GameState extends ChangeNotifier {
   void onPosition(LatLng p) {
     final previous = position;
     position = p;
-    _ensureMonsters(p);
+    _populate(p);
     if (previous != null) {
       final step = metersBetween(previous, p);
       if (step >= minStepMeters && step <= maxStepMeters) {
+        stats.metersWalked += step;
         _onStep(p, step);
       }
     } else if (drawingWall) {
       _recordWallPoint(p);
     }
     _collectBonuses(p);
+    _openChests(p);
     notifyListeners();
   }
 
@@ -480,26 +606,29 @@ class GameState extends ChangeNotifier {
       if (firstWall) {
         pendingEvent = RegionBuiltEvent(c);
       } else {
-        message = 'Wall rebuilt: ${c.wall.length} segments.';
+        message = tr('Wall rebuilt: ${c.wall.length} segments.', '城牆重建完成,共 ${c.wall.length} 段。');
       }
       _save();
     } else if (result.error == WallBuildError.doesNotEnclose) {
       walkedPath.clear();
       _recordWallPoint(position!);
-      message = 'That loop did not go around your castle. Start again from here.';
+      message = tr('That loop did not go around your castle. Start again from here.',
+          '這一圈沒有繞過城堡,從這裡重新開始。');
     }
   }
 
   /// Why a castle can't be placed here, or null if it can.
   String? get placeBlockedReason {
     final p = position;
-    if (p == null) return 'Waiting for GPS...';
+    if (p == null) return tr('Waiting for GPS...', '正在等待 GPS 定位…');
     for (final c in castles) {
       if (c.hasWall && !c.isRuin(now, rules) && containsPoint(c.ring, p)) {
-        return 'You are inside one of your regions. Walk outside its walls to start a new one.';
+        return tr('You are inside one of your regions. Walk outside its walls to start a new one.',
+            '你在自己的領地裡,走到城牆外才能建新城堡。');
       }
       if (metersBetween(c.position, p) < minCastleSpacing) {
-        return 'Too close to another castle. Walk at least ${minCastleSpacing.toStringAsFixed(0)} m away.';
+        return tr('Too close to another castle. Walk at least ${minCastleSpacing.toStringAsFixed(0)} m away.',
+            '離另一座城堡太近,至少要走到 ${minCastleSpacing.toStringAsFixed(0)} 公尺外。');
       }
     }
     return null;

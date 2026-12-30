@@ -37,7 +37,7 @@ List<LatLng> squareLoop(LatLng c, double half, {double step = 5}) {
 
 /// A game with a 100 m x 100 m (1 ha) walled castle at [center].
 GameState walledGame(DateTime Function() clock, {int seed = 1}) {
-  final game = GameState(clock: clock, random: math.Random(seed));
+  final game = GameState(clock: clock, random: math.Random(seed), chestCount: 0);
   game.onPosition(center);
   game.placeCastle();
   final loop = squareLoop(center, 50);

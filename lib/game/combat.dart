@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:latlong2/latlong.dart';
 
+import '../l10n.dart';
 import 'geo.dart';
 
 /// Tunable numbers for sieges and hunts.
@@ -55,8 +56,17 @@ class MonsterKind {
   /// Relative spawn chance.
   final int weight;
 
+  /// Name in the phone's language. [name] stays fixed because saves use it.
+  String get label => switch (name) {
+        'Goblin' => tr('Goblin', '哥布林'),
+        'Wolf pack' => tr('Wolf pack', '狼群'),
+        'Ogre' => tr('Ogre', '食人魔'),
+        'Wyvern' => tr('Wyvern', '飛龍'),
+        _ => name,
+      };
+
   static const all = [
-    MonsterKind('Goblin', 20, 5),
+    MonsterKind('Goblin', 14, 5),
     MonsterKind('Wolf pack', 35, 4),
     MonsterKind('Ogre', 60, 2),
     MonsterKind('Wyvern', 100, 1),
@@ -212,8 +222,8 @@ HuntOutcome resolveHunt({
   required CombatRules rules,
 }) {
   final squad = rules.heroPower + escort * rules.escortPower;
-  final squadRoll = squad * (0.7 + rng.nextDouble() * 0.6);
-  final monsterRoll = monster.power * (0.8 + rng.nextDouble() * 0.4);
+  final squadRoll = squad * _squadLuck(rng.nextDouble());
+  final monsterRoll = monster.power * _monsterLuck(rng.nextDouble());
   if (squadRoll >= monsterRoll) {
     // Close fights cost more soldiers.
     final closeness = (monsterRoll / squadRoll).clamp(0.0, 1.0);
@@ -233,4 +243,20 @@ HuntOutcome resolveHunt({
     escortsLost: (escort / 2).ceil(),
     partsGained: 0,
   );
+}
+
+double _squadLuck(double roll) => 0.7 + roll * 0.6;
+double _monsterLuck(double roll) => 0.8 + roll * 0.4;
+
+/// Chance (0..1) that [resolveHunt] is won, so the player can decide.
+double huntOdds(MonsterKind monster, int escort, CombatRules rules) {
+  final squad = rules.heroPower + escort * rules.escortPower;
+  const n = 40;
+  var wins = 0;
+  for (var i = 0; i < n; i++) {
+    for (var k = 0; k < n; k++) {
+      if (squad * _squadLuck((i + 0.5) / n) >= monster.power * _monsterLuck((k + 0.5) / n)) wins++;
+    }
+  }
+  return wins / (n * n);
 }

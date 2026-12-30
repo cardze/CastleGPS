@@ -17,10 +17,22 @@ A location-based game where you build a castle on the real map and keep its wall
 - **Garrison** soldiers defend your walls. **Escort** soldiers walk with you and fight in hunts. Move soldiers between them in the region panel.
 - **Sieges:** 15 minutes after your first wall is built, and every 6 hours after that, a monster marches on the weakest wall segment across all your regions. Wall strength plus 5 per garrison soldier must beat its attack. If it breaks through, that segment drops to zero, half the garrison falls and some food is stolen.
 - **Hunting:** monsters roam within a few hundred meters. Walk within 40 m and tap one to fight. Your strength is 22 plus 6 per escort, with some luck. Wins give monster parts; 3 parts fortify a region's walls by +30.
-- **Restaurants:** real restaurants and cafes from OpenStreetMap (via the Overpass API) show as orange circles. Walk into one for +15 food and 1.5x production for an hour. Each place can be collected again after 2 hours.
+- **Restaurants:** real restaurants and cafes from OpenStreetMap (via the Overpass API) show as taverns. Walk into one for +15 food and 1.5x production for an hour. Each place can be collected again after 2 hours.
 - In Simulate mode, **+1 h** skips time forward and **Siege now** starts a siege right away.
 
 Tuning numbers live in `WallRules` (`lib/game/castle.dart`), `EconomyRules` (`lib/game/economy.dart`) and `CombatRules` (`lib/game/combat.dart`) and `BonusRules` (`lib/game/bonus.dart`).
+
+## Gothic look, quests and treasure
+
+- The map is drawn by the app itself: `lib/map/` loads OpenStreetMap data as vector tiles from [OpenFreeMap](https://openfreemap.org) and paints an ink-and-vellum map of slate roofs, spires and dark pines instead of a street map. Where OpenStreetMap has a house number but no building, it draws a small house there.
+- **Quests** lead a new player through hunting, building, walking a wall and defending it. The card at the top shows the way, the distance and the reward (`lib/game/quests.dart`).
+- **Treasure chests** lie on nearby streets. Walk within 25 m to open one.
+- The first monster is a weak goblin close by. Monsters and chests are placed on walkable streets where the map knows them.
+- Crowded restaurants are thinned out to one tavern per 90 m.
+- Text is in Traditional Chinese on phones set to Chinese, and English otherwise.
+- **Simulate** is the walking-person button.
+
+Art credits are in [assets/README.md](assets/README.md).
 
 ## Run it
 
@@ -34,7 +46,7 @@ flutter run         # install on the connected phone
 
 No computer? Every push builds an installable APK. Open the latest **Android APK** run in the repo's Actions tab (signed in to GitHub) and download the `.apk` under Artifacts.
 
-Map tiles come from OSM's public tile server, which is fine for personal testing only. A public release should host its own tiles (MapLibre + Protomaps, see the concept doc).
+Map data comes from OpenFreeMap's free public server. A public release should host its own tiles (Protomaps, see the concept doc).
 
 ## License
 
