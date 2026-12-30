@@ -24,7 +24,7 @@ Tuning numbers live in `WallRules` (`lib/game/castle.dart`), `EconomyRules` (`li
 
 ## Gothic look, quests and treasure
 
-- The map is drawn by the app itself: `lib/map/` loads OpenStreetMap data as vector tiles from [OpenFreeMap](https://openfreemap.org) and paints an ink-and-vellum map of slate roofs, spires and dark pines instead of a street map.
+- The map is drawn by the app itself: `lib/map/` loads OpenStreetMap data as vector tiles from [OpenFreeMap](https://openfreemap.org) and paints an ink-and-vellum map of slate roofs, spires and dark pines instead of a street map. Where OpenStreetMap has a house number but no building, it draws a small house there.
 - **Quests** lead a new player through hunting, building, walking a wall and defending it. The card at the top shows the way, the distance and the reward (`lib/game/quests.dart`).
 - **Treasure chests** lie on nearby streets. Walk within 25 m to open one.
 - The first monster is a weak goblin close by. Monsters and chests are placed on walkable streets where the map knows them.

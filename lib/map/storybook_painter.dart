@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'mvt.dart';
+import 'village.dart';
 
 /// Colors of the map: ink and washes on vellum, shared with the rest of the game's look.
 abstract final class MapColors {
@@ -40,6 +41,9 @@ const _roads = <String, (double, int)>{
   'trunk': (20, 6),
   'motorway': (22, 7),
 };
+
+/// Width in meters of a road class, or null for things that aren't roads.
+double? roadWidth(Object? roadClass) => _roads[roadClass]?.$1;
 
 /// Zoom of the vector tiles everything is drawn from.
 const int sourceZoom = 14;
@@ -276,21 +280,24 @@ class _TilePainter {
 
   List<_House> _houses() {
     final out = <_House>[];
-    for (final f in _visible('building')) {
-      if (f.geometry != VtGeometry.polygon) continue;
-      final parts = _parts('building', f);
-      final ring = parts.isEmpty ? const <Offset>[] : _simplify(parts.first);
-      if (ring.length < 3) continue;
-      final height = (f.tags['render_height'] as num?)?.toDouble() ?? 5;
-      // Seeded by the source position, which is the same in every tile.
-      final seed = f.bounds.left.toInt() * 31 + f.bounds.top.toInt() * 17;
-      out.add(_House(
-        ring: ring,
-        parts: parts,
-        // Towers are squashed: they only need to read as taller.
-        lift: m(3 + math.min(9, math.sqrt(math.max(0, height)) * 1.3)),
-        roof: MapColors.roofs[math.Random(seed & 0x3fffffff).nextInt(MapColors.roofs.length)],
-      ));
+    for (final layer in const ['building', villageLayer]) {
+      for (final f in _visible(layer)) {
+        if (f.geometry != VtGeometry.polygon) continue;
+        final height = (f.tags['render_height'] as num?)?.toDouble() ?? 5;
+        final parts = _parts(layer, f);
+        final ring = _simplify(parts.first);
+        if (ring.length < 3) continue;
+        // Seeded by the source position, which is the same in every tile.
+        final corner = f.parts.first.first;
+        final seed = corner.dx.toInt() * 31 + corner.dy.toInt() * 17;
+        out.add(_House(
+          ring: ring,
+          parts: parts,
+          // Towers are squashed: they only need to read as taller.
+          lift: m(3 + math.min(9, math.sqrt(math.max(0, height)) * 1.3)),
+          roof: MapColors.roofs[math.Random(seed & 0x3fffffff).nextInt(MapColors.roofs.length)],
+        ));
+      }
     }
     return out;
   }
@@ -453,6 +460,25 @@ class _Road {
     }
     return false;
   }
+}
+
+/// Splits a multipolygon into polygons, each an outline followed by its holes.
+/// Outlines and holes wind in opposite directions in a vector tile.
+List<List<List<Offset>>> splitPolygons(List<List<Offset>> rings) {
+  final out = <List<List<Offset>>>[];
+  for (final ring in rings) {
+    if (ring.length < 3) continue;
+    var area = 0.0;
+    for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      area += ring[j].dx * ring[i].dy - ring[i].dx * ring[j].dy;
+    }
+    if (area > 0 || out.isEmpty) {
+      out.add([ring]);
+    } else {
+      out.last.add(ring);
+    }
+  }
+  return out;
 }
 
 /// The point on segment [a]-[b] closest to [p].

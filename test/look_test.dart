@@ -8,7 +8,9 @@ import 'package:castlegps/game/game_state.dart';
 import 'package:castlegps/game/geo.dart';
 import 'package:castlegps/game/quests.dart';
 import 'package:castlegps/map/mvt.dart';
+import 'package:castlegps/map/storybook_painter.dart';
 import 'package:castlegps/map/storybook_tiles.dart';
+import 'package:castlegps/map/village.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -51,6 +53,34 @@ void main() {
     expect(snapped.longitude, closeTo(center.longitude, 1e-6));
     expect(tiles.snapToStreet(offsetBy(snapped, 200, 0)), isNull);
     expect(metersBetween(tiles.snapToStreet(offsetBy(snapped, 50, 0))!, snapped), lessThan(1));
+  });
+
+  test('a multipolygon splits into buildings that keep their holes', () {
+    List<Offset> square(double x, double size) =>
+        [Offset(x, 0), Offset(x + size, 0), Offset(x + size, size), Offset(x, size)];
+    final parts = splitPolygons([square(0, 10), square(2, 3).reversed.toList(), square(50, 10)]);
+    expect(parts.map((p) => p.length), [2, 1]);
+  });
+
+  test('house numbers without a building get a house beside the street', () {
+    VtFeature number(double x, double y) => VtFeature(VtGeometry.point, const {}, [
+          [Offset(x, y)],
+        ]);
+    final layers = decodeVectorTile(streetTile());
+    layers['building'] = VtLayer('building', 4096, [
+      VtFeature(VtGeometry.polygon, const {}, const [
+        [Offset(2900, 1950), Offset(3100, 1950), Offset(3100, 2040), Offset(2900, 2040)],
+      ]),
+    ]);
+    layers['housenumber'] = VtLayer('housenumber', 4096, [
+      number(1000, 2045), // almost on the street
+      number(1002, 2045), // same spot
+      number(3000, 2000), // already a building
+    ]);
+    addVillage(layers, tileY: 7058);
+    final house = layers[villageLayer]!.features.single;
+    expect(house.bounds.bottom, lessThan(2048));
+    expect(house.bounds.center.dx, closeTo(1000, 1));
   });
 
   test('a beginner starts next to a weak monster they can beat alone', () {

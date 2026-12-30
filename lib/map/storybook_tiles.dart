@@ -11,6 +11,7 @@ import 'package:latlong2/latlong.dart';
 import '../game/geo.dart';
 import 'mvt.dart';
 import 'storybook_painter.dart';
+import 'village.dart';
 
 /// Loads OpenStreetMap data as vector tiles from OpenFreeMap (free, no key)
 /// and draws it as a storybook kingdom instead of a street map.
@@ -44,7 +45,7 @@ class StorybookTiles extends TileProvider {
         headers: {if (!kIsWeb) 'User-Agent': 'CastleGPS prototype (com.castlegps.castlegps)'},
       ).timeout(const Duration(seconds: 20));
       if (response.statusCode != 200) throw Exception('Map tile returned ${response.statusCode}');
-      final layers = decodeVectorTile(response.bodyBytes);
+      final layers = await compute(prepareTile, (response.bodyBytes, y));
       _loaded[(x, y)] = layers;
       if (_loaded.length > _maxParents) {
         final oldest = _loaded.keys.first;
